@@ -1,0 +1,22 @@
+{
+  "name": "ct-separate-sidebar",
+  "version": "1.1.1",
+  "type": "module",
+  "description": "一键收起 ChatGPT 对话，按来源筛选侧边栏，保留已关联的本地项目。",
+  "author": "NicholasXiaoBai",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NicholasXiaoBai/codex-tweaks-separate-sidebar.git"
+  },
+  "homepage": "https://github.com/NicholasXiaoBai/codex-tweaks-separate-sidebar",
+  "keywords": ["codex-tweaks-package", "codex-tweaks-layout", "codex-tweaks-ui"],
+  "scripts": { "test": "node --test test/*.test.js" },
+  "dependencies": {},
+  "codexTweaks": {
+    "apiVersion": 3,
+    "entrypoints": { "renderer": "src/index.js" },
+    "priority": 100,
+    "packageDependencies": {}
+  }
+}
