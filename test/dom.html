@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Separate Sidebar · DOM 测试</title>
+<link rel="stylesheet" href="../src/style.css">
+<pre id="log"></pre>
+<template>
+  <div data-app-action-sidebar-scroll>
+    <section data-app-action-sidebar-section-heading="Projects">
+      <div role="list">
+        <div role="listitem" id="cloud" data-sidebar-project-kind="local" data-sidebar-project-container-id="project:c">
+          <button data-app-action-sidebar-project-row data-sidebar-project-mode="chatgpt">纯云端</button>
+        </div>
+        <div role="listitem" id="linked">
+          <button data-app-action-sidebar-project-row data-sidebar-project-mode="chatgpt" data-sidebar-linked-project-id="l">已关联</button>
+          <div role="listitem" id="code"><div data-app-action-sidebar-thread-row data-app-action-sidebar-thread-kind="local">本地对话</div></div>
+          <div role="listitem" id="chat"><div data-sidebar-archive-chatgpt-id="c">云端对话</div></div>
+        </div>
+        <div role="listitem" id="local"><button data-app-action-sidebar-project-row data-sidebar-project-mode="codex">本地</button></div>
+      </div>
+    </section>
+    <section data-app-action-sidebar-section-heading="Pinned">
+      <div role="listitem" data-sidebar-chatgpt-conversation-key="chatgpt:conversation:p" id="pin">置顶</div>
+      <div role="listitem" id="unknown">其他条目</div>
+    </section>
+  </div>
+</template>
+<nav></nav>
+<script type="module">
+import { mount } from "../src/sidebar.js";
+import { storageKey } from "../src/model.js";
+const $ = selector => document.querySelector(selector);
+const visible = selector => !!$(selector)?.getClientRects().length;
+const click = selector => $(selector).click();
+const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+const reset = () => $("nav").replaceChildren($("template").content.cloneNode(true));
+function check(ok, label) {
+  $("#log").textContent += (ok ? "PASS " : "FAIL ") + label + "\n";
+  if (!ok) throw new Error(label);
+}
+const original = localStorage.getItem(storageKey);
+let stop;
+try {
+  localStorage.removeItem(storageKey);
+  stop = mount();
+  reset();
+  const before = $("nav").innerHTML;
+  await tick();
+  check(visible("#local") && visible("#linked") && !visible("#cloud"), "异步挂载及本地关联");
+  check(visible("#code") && !visible("#chat") && !visible("#pin"), "按对话来源过滤，包括置顶");
+  click('[data-group="cloud"]');
+  check(visible("#chat") && visible("#code") && visible("#cloud") && visible("#pin"), "全部");
+  check($("#local").getBoundingClientRect().top < $("#cloud").getBoundingClientRect().top, "分组顺序");
+  click(".ctss-toggle");
+  check(visible("#code") && !visible("#chat") && !visible("#pin") && visible("#cloud") && visible("#linked"), "单击收起项目内和置顶的 ChatGPT 对话，保留项目");
+  stop();
+  stop = mount();
+  check(!visible("#chat") && $(".ctss-toggle").getAttribute("aria-expanded") === "false", "记住对话折叠状态");
+  const extra = $("#pin").cloneNode(true);
+  extra.id = "extra";
+  $("#pin").after(extra);
+  await tick();
+  check(!visible("#extra"), "后来加载的对话也收起");
+  click(".ctss-toggle");
+  check(visible("#chat") && visible("#pin") && visible("#extra") && visible("#code"), "一键恢复");
+  extra.remove();
+  click('[data-mode="chatgpt"]');
+  check(!visible("#local") && visible("#linked") && !visible("#code") && visible("#chat"), "ChatGPT 及关联项目");
+  click('[data-group="cloud"]');
+  stop();
+  check($("nav").innerHTML === before, "清理还原");
+  stop = mount();
+  check(!visible("#cloud") && visible("#chat") && !visible("#code"), "持久化");
+  reset();
+  await tick();
+  check(document.querySelectorAll(".ctss-bar").length === 1 && visible("#unknown"), "重新挂载且未知条目保留");
+  $("#code div").dataset.appActionSidebarThreadKind = "chatgpt";
+  await tick();
+  check(visible("#code"), "复用行更新");
+  // Host order can interleave a few local conversations with many cloud chats.
+  const scroll = $("[data-app-action-sidebar-scroll]");
+  scroll.style.cssText = "height:300px; overflow-y:auto";
+  const recents = document.createElement("section");
+  recents.dataset.appActionSidebarSectionHeading = "Recents";
+  const list = document.createElement("div");
+  list.role = "list";
+  recents.append(list);
+  scroll.append(recents);
+  for (let i = 0; i < 79; i++) {
+    const item = document.createElement("div");
+    item.role = "listitem";
+    item.style.height = "30px";
+    item.id = "r" + i;
+    const row = document.createElement("div");
+    row.dataset.appActionSidebarThreadKind = i === 20 || i === 45 ? "local" : "chatgpt";
+    item.append(row);
+    list.append(item);
+  }
+  const originalOrder = [...list.children];
+  click('[data-mode="all"]');
+  const y = sel => $(sel).getBoundingClientRect().top;
+  for (let i = 0; i < 3; i++) {
+    click('[data-mode="local"]');
+    scroll.scrollTop = scroll.scrollHeight;
+    await tick();
+    const clone = $("#r0").cloneNode(true);
+    $("#r0").replaceWith(clone);
+    originalOrder[0] = clone;
+    click('[data-mode="all"]');
+    await tick();
+    check(y("#r20") < y("#r45") && y("#r45") < y("#r0") && y("#r0") < y("#r1")
+      && y("#r20") >= scroll.getBoundingClientRect().top && y("#r20") < scroll.getBoundingClientRect().bottom
+      && [...list.children].every((el, j) => el === originalOrder[j] && el.offsetHeight === 30),
+      "全部 → 本地项目 → 全部，第 " + (i + 1) + " 次，本地最近对话可见，原生顺序未变");
+  }
+  check(!$("#pin").hasAttribute("data-ctss-recent") && !$("#code").hasAttribute("data-ctss-recent"), "置顶和项目区保持原顺序");
+  document.title = "PASS";
+} finally {
+  stop?.();
+  if (original === null) localStorage.removeItem(storageKey);
+  else localStorage.setItem(storageKey, original);
+}
+</script>
+</html>
